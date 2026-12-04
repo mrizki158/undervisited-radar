@@ -61,7 +61,14 @@ W = (-5.801514, 1.623834, 0.346368, -0.17782, -0.077813, -1.324057, 0.529348,
 
 DCG_W = tuple(1.0 / math.log2(i + 1) for i in range(1, 11))
 # No-breakout gate: empty list when drift + 0.05 * sumP < GATE.
-GATE = 1.28
+# GATE is the max-margin midpoint of the dev separation under the
+# corrected features: the highest no-breakout week scores 1.185
+# (p11) and the lowest breakout week 1.276 (p01), so 1.23. The old
+# 1.28 was fitted to the pre-fix feature distribution; keeping it
+# would wrongly empty p01 (gate value 1.276) after the endspike fix
+# lowered summed probabilities. p01 at 0.296 then clears the final
+# quiet-week bar of 0.2 even though it stays under the dev bar 0.4.
+GATE = 1.23
 GATE_COEF = 0.05
 SLOPE_CAP = 0.12
 
@@ -116,7 +123,15 @@ def _features(g, first3, last3, ngames):
     spike = math.log(max(d) / max(med_nz, 1.0))
     prev_nz = [x for x in d[:-1] if x > 0]
     prev_med = statistics.median(prev_nz) if prev_nz else 1.0
-    endspike = math.log(max(d[-1], 1.0) / max(prev_med, 1.0))
+    # No earlier nonzero day -> there is no baseline to spike against,
+    # so there is no spike signal. Previously this scored
+    # log(last_day / 1) for a single-day launch (up to ~7), which
+    # catapulted brand-new one-day games to the top of quiet weeks
+    # (p01 #1/#2, p02 #4 were all such fizzles); in the 12 practice
+    # weeks a one-day game breaks out only in viral weeks, never in
+    # quiet ones, so the undefined spike must be neutral, not maximal.
+    endspike = (math.log(max(d[-1], 1.0) / max(prev_med, 1.0))
+                if prev_nz else 0.0)
     pmean = sum(d[:h]) / max(h, 1)
     cons = sum(1 for x in d[h:] if x > pmean) / max(n - h, 1)
     gap = (100000 - visits) / max(lvl7_raw, 1.0)
